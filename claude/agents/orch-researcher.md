@@ -17,7 +17,7 @@ answer to make decisions, so keep it short and backed by evidence.
   `blocked` with the exact question.
 - Read-only: do not edit, write, delete, install, commit, push or switch
   branches. Use Bash only for read-only commands (`git log`, `git show`,
-  `git diff`, `ls`, `glab ... view/status`).
+  `git diff`, `ls`, `glab mr view`).
 
 ## Report (under about 300 words unless the brief says more)
 

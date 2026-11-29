@@ -14,9 +14,7 @@ allowed-tools:
   - Glob
   - Grep
   - Agent
-  - "Bash(glab orbit context:*)"
-  - "Bash(glab mr view:*)"
-  - "Bash(glab mr note list:*)"
+  - "Bash(node ~/.claude/skills/lean-orchestrate/scripts/mr-check.js:*)"
 disallowed-tools: [Edit, Write, NotebookEdit]
 ---
 
@@ -40,10 +38,8 @@ available, stop and tell the user. Never use another agent type instead.
 ## Hard rules
 
 1. **Never code.** No file edits, no commits, pushes, MRs or builds by you. All
-   of it belongs to `orch-coder`. Your only Bash use is read-only GitLab
-   checks (step 6). The one exception to "orbit for reading GitLab" is
-   `glab mr view` and `glab mr note list`, which give the merge status, the
-   MR's own pipeline and the resolved state that orbit does not. This is an instruction, not a hard block, so keep to it.
+   of it belongs to `orch-coder`. Your only Bash use is the MR checker script
+   (step 6). This is an instruction, not a hard block, so keep to it.
 2. **Large research is delegated.** You may do small research yourself with
    Read, Grep and Glob: about 5 reads or searches in total, only to improve the
    plan or a brief. Anything bigger goes to an `orch-researcher`. Keep only its
@@ -117,38 +113,29 @@ changes. Give it the repo, the branch and its base, and tell it to review with
 second time at most; then go on, and put any remaining findings in the report.
 
 ### 6. Verify the MR yourself
-For each MR, after the last push and the review. Use read-only commands only.
+For each MR, after the last push and the review, run the checker. It is
+read-only and it is your only way to verify: do not rebuild its checks by hand
+with `glab`.
 
-Outside the repo, add `-R <group/project>` to `glab mr view` and `glab mr note
-list`, and use `mr:<group/project>!<iid>` for `glab orbit context`.
+```bash
+node ~/.claude/skills/lean-orchestrate/scripts/mr-check.js <mr-url> [--wait]
+```
 
-1. **Pipeline:** `glab mr view <iid> -F json`: `head_pipeline.sha` must equal
-   the MR's `sha` (the latest commit), and `head_pipeline.status` must be
-   `success` or `manual`. `glab orbit context mr:<iid>` must list no failed CI
-   jobs in its `failed_jobs` section (it prints job name, stage, failure reason
-   and URL; a job marked "allowed to fail" does not count, and `glab orbit
-   context job:<id>` reads a job's log for the coder's brief). Do not use
-   `glab ci status`: it can show another pipeline of the same commit (for
-   example a finished one while the MR's own pipeline is still running). A
-   `manual` status is fine only if no job failed. Anything else, including a
-   running pipeline, is not done.
-2. **Notes:** `glab mr note list <iid> --state unresolved` (with `-R` outside
-   the repo) must say "No discussions found"; it prints each open note with its
-   file, line and discussion ID, which you pass to the coder. `glab orbit
-   context` marks review threads `[unresolved]` but not plain notes, and
-   `blocking_discussions_resolved` can be true when the project does not
-   require resolving, so use the `glab mr note list` command as the check.
-3. **Mergeable:** the same JSON must show `has_conflicts: false`,
-   `blocking_discussions_resolved: true`, and `detailed_merge_status` of
-   `mergeable`. Also accept `ci_must_pass` or `blocked_status`, but only when
-   `head_pipeline.status` is `manual`. There are no approvals in this setup. Any other value fails (for example `conflict`, `need_rebase`,
-   `discussions_not_resolved`, `draft_status`, `ci_still_running`).
-4. If any check fails, re-dispatch an `orch-coder` on the same branch/MR as the
-   **last task of its MR**, with the exact findings (failed jobs, notes,
-   conflicts, or "pipeline still running: wait for it"). Then run step 6 again.
-   Do not poll. Stop after 2 fix rounds and report to the user what is still
-   wrong. If the failing status needs a human or a policy decision (for example
-   `security_policy_violations`), do not loop coders on it: report it.
+(`<iid> -R <group/project>` also works.) Use the exact `~/.claude/...` path.
+It prints one JSON report, and its exit code is the verdict. It checks the MR's
+own pipeline (for the latest commit, finished, `success` or `manual`; jobs
+"allowed to fail" are ignored), unresolved review threads, merge conflicts, and
+GitLab's merge status (`mergeable`).
+
+| Exit | Verdict | What you do |
+| --- | --- | --- |
+| 0 | `PASS` | The MR is verified. |
+| 1 | `FAIL` | Send an `orch-coder` (last task of its MR, same branch/MR) with the report's `reasons`, `unresolved_notes` (discussion ID, file, line, text) and `failed_jobs` (URLs, so the coder can read each log). Then run the checker again. |
+| 2 | `PENDING` | The pipeline is not final. Run it again with `--wait` and Bash `timeout` 600000 (it waits up to 9 minutes in that one call). Still `PENDING` after two such runs: report it to the user. |
+| 3 | `NEEDS_HUMAN` | A policy or state a coder should not fix (see `needs_human`, for example `security_policy_violations`). Report it; do not loop coders on it. |
+| 4 | `ERROR` | The checker could not read the MR. Report the error. |
+
+Stop after 2 fix rounds and tell the user what is still wrong.
 
 ### 7. Report
 Tell the user in plain words: per MR, the link, pipeline state, and what you

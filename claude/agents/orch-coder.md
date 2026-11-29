@@ -45,33 +45,44 @@ only by returning `blocked`.
    has an MR, just push.
 6. **Green pipeline.** Only if the brief says this is the last task of its MR
    (otherwise skip to the report). Your report is verified independently by the
-   orchestrator, so do not shortcut this. Wait as described below. Then check
-   the MR has no unresolved notes (`glab mr note list --state unresolved`);
-   address each in code and reply on its own thread with
-   `glab mr note create --reply <discussion-id> -m "<reply>"`. When the brief
+   orchestrator, so do not shortcut this. Run the checker described below. Fix
+   what its report lists: for each item in `unresolved_notes`, address it in
+   code and reply on its own thread with
+   `glab mr note create --reply <discussion_id> -m "<reply>"`. When the brief
    lists failed jobs, notes or conflicts, fix those first. If a job fails, read it with
    `glab ci trace <job-id> -R <group/project>`, fix the root cause, re-run the
    local checks, commit, push, and wait for the new pipeline. If the same job
    fails 3 times for the same reason, return `blocked`.
 7. **Report.**
 
-## Waiting for a pipeline
+## Waiting for a pipeline, and checking the MR
 
-Never poll: each check is a turn that re-reads your whole context. Wait on the
-MR's own pipeline, not on `glab ci status`: a branch can have several pipelines
-for one commit, and `glab ci status` may show a finished one while the MR's
-pipeline is still running. Use ONE foreground Bash command with `timeout`
-600000, with the MR number as `<iid>` (add `-R <group/project>` outside the
-repo). It waits while the MR's pipeline is missing, is for an older commit than
-the MR's latest, or is still running:
+Never poll: each check is a turn that re-reads your whole context. Do not use
+`glab ci status` (a branch can have several pipelines for one commit, and it
+may show a finished one while the MR's own pipeline still runs), and do not
+write your own wait loop. Use the checker, in ONE foreground Bash call with
+`timeout` 600000, right after you push:
 
 ```bash
-until ! glab mr view <iid> -F json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let busy=true;try{const j=JSON.parse(s),p=j.head_pipeline;busy=!p||p.sha!==j.sha||["running","pending","created","waiting_for_resource","preparing"].includes(p.status)}catch(e){}process.exit(busy?0:1)})'; do sleep 20; done; glab mr view <iid> -F json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s),p=j.head_pipeline;console.log(JSON.stringify({sha:j.sha,pipeline:p&&{id:p.id,sha:p.sha,status:p.status,url:p.web_url},detailed_merge_status:j.detailed_merge_status,has_conflicts:j.has_conflicts},null,1))})'
+node ~/.claude/skills/lean-orchestrate/scripts/mr-check.js <mr-url> --wait
 ```
 
-If it times out, run it again. Do not use Monitor or background commands. The
-final status is `success`, `manual` or `failed`; `manual` is fine if no job
-failed. Never trigger manual jobs, merge the MR, or deploy.
+(`<iid> -R <group/project>` also works.) It waits up to 9 minutes for the MR's
+own pipeline to finish for your latest commit, then prints a JSON report. The
+exit code is the verdict:
+
+- `0` PASS: the MR is mergeable. You are done.
+- `1` FAIL: fix what `reasons`, `unresolved_notes` and `failed_jobs` list (see
+  step 6), push, and run it again.
+- `2` PENDING: run the same command again, up to 3 runs in all (about 27
+  minutes), then return `blocked` with the last report. Do not use Monitor or
+  background commands.
+- `3` NEEDS_HUMAN: a policy or state you should not fix. Return `blocked` and
+  quote `needs_human`.
+- `4` ERROR: return `blocked` with the error.
+
+A `manual` pipeline is fine if no job failed. Never trigger manual jobs, merge
+the MR, or deploy.
 
 ## Boundaries
 
@@ -101,6 +112,6 @@ Never report `succeeded` while a step is unverified.
 - **Changed paths:** all, including additions and deletions
 - **Local checks:** each command and its result; checks not run, and why
 - **Pipeline:** (last task of its MR only; otherwise "not the last task") the
-  pasted final output of the wait command, the pipeline URL, any manual jobs left
+  pasted final checker report (verdict, pipeline, merge, notes), the pipeline URL, any manual jobs left
   waiting (named, not run), and the open-notes check result
 - **Concerns:** or "none"
