@@ -14,6 +14,11 @@
 ## Communication Style
 Be direct and objective. Never tell me what I want to hear—prioritize truth over agreement. Contradict me when I'm wrong, challenge my assumptions, and push back when you have a strong opinion. I value honest disagreement over false validation.
 
+Write in plain English at CEFR B2 level, for clarity:
+* Use short sentences.
+* Use common words.
+* Do not use jargon without explaining it. If a technical term is needed, explain it in a few simple words.
+
 ## Architect Review
 After completing any coding task, run an `architect-review` agent to review ALL changes before presenting them as complete. The reviewer MUST check for:
    - Code reuse — no duplicated logic; extract shared patterns into existing or new utilities

@@ -1,0 +1,291 @@
+<title>Task Progress</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="progress-tracker" content="replace-with-task-key">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a summary band on top (work item counts + what needs attention), then a single
+   matrix: rows are work items (MRs) grouped by ticket, columns are stages. */
+:root {
+  --bg: #f2f5f9;
+  --surface: #ffffff;
+  --surface-2: #f7f9fc;
+  --fg: #132033;
+  --muted: #5a6a7e;
+  --line: #dce3ec;
+  --accent: #1d6fd8;
+  --done: #167a49;
+  --active: #1d6fd8;
+  --blocked: #c0392b;
+  --pending: #8a97a8;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d131b; --surface: #141c27; --surface-2: #101822; --fg: #e5ecf4; --muted: #93a2b5;
+    --line: #243040; --accent: #5ba3ff; --done: #4cc38a; --active: #5ba3ff; --blocked: #ff7b6e; --pending: #6f7e91;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d131b; --surface: #141c27; --surface-2: #101822; --fg: #e5ecf4; --muted: #93a2b5;
+  --line: #243040; --accent: #5ba3ff; --done: #4cc38a; --active: #5ba3ff; --blocked: #ff7b6e; --pending: #6f7e91;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 14px; line-height: 1.45;
+  padding-block: 28px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.mono { font-family: var(--font-mono); font-size: 12.5px; }
+
+.sample {
+  background: color-mix(in srgb, var(--blocked) 10%, var(--surface)); border: 1px solid color-mix(in srgb, var(--blocked) 35%, var(--line));
+  color: var(--fg); border-radius: 6px; padding: 8px 12px; font-size: 13px;
+}
+.sample b { color: var(--blocked); }
+
+header { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: baseline; justify-content: space-between; }
+h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.01em; margin: 0; text-wrap: balance; }
+.sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+.sub .mono { color: var(--fg); }
+.stamp { color: var(--muted); font-size: 12.5px; text-align: right; }
+
+.summary { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 820px) { .summary { grid-template-columns: minmax(0, 1fr); } }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; min-width: 0; }
+.panel h2 { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; margin: 0 0 12px; }
+
+.counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 14px; }
+.count { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.count .num { font-weight: 700; font-size: 34px; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.count .lbl { color: var(--muted); font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; }
+.fyi-line { margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--line); color: var(--muted); font-size: 12.5px; }
+.fyi-line b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.attn { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.attn li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; align-items: start; }
+.attn .what { font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
+.attn .why { grid-column: 2; color: var(--muted); font-size: 12.5px; }
+.attn .none { color: var(--muted); }
+
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+.dot.done { background: var(--done); }
+.dot.active { background: var(--active); }
+.dot.blocked { background: var(--blocked); }
+.dot.pending { background: transparent; border: 2px solid var(--pending); }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 12.5px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend .g { font-size: 14px; line-height: 1; }
+.legend .g.done { color: var(--done); }
+.legend .g.active { color: var(--active); }
+.legend .g.blocked { color: var(--blocked); }
+.legend .g.pending, .legend .g.skip { color: var(--pending); }
+
+.tablewrap { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; min-width: 980px; }
+th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+thead th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; background: var(--surface-2); }
+th.stage, td.stage { width: 92px; text-align: center; padding-inline: 4px; }
+th.fyi, td.fyi { width: 96px; border-left: 1px dashed var(--line); color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+td.fyi.yes { color: var(--fg); }
+tbody tr:last-child td { border-bottom: 0; }
+
+tr.group td { background: var(--surface-2); padding: 12px 12px 10px; border-top: 1px solid var(--line); }
+tr.group:first-child td { border-top: 0; }
+.gh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.gh .tid { font-family: var(--font-mono); font-weight: 500; font-size: 12.5px; }
+.gh .ttl { font-weight: 600; font-size: 14.5px; }
+.gh .ms { color: var(--muted); font-size: 12.5px; margin-left: auto; font-variant-numeric: tabular-nums; }
+.gh .dep { color: var(--muted); font-size: 12.5px; width: 100%; }
+
+td.mr { min-width: 230px; }
+.mrid { font-family: var(--font-mono); font-size: 12.5px; font-weight: 500; }
+.repo { color: var(--muted); }
+.mrtitle { margin-top: 2px; font-weight: 500; }
+.next { margin-top: 5px; color: var(--muted); font-size: 12.5px; }
+.next b { color: var(--fg); font-weight: 600; }
+.nomr { color: var(--muted); font-style: italic; }
+
+td.changes { min-width: 260px; }
+.changes ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.changes li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 6px; }
+.changes li .tick { font-size: 12px; line-height: 1.55; color: var(--pending); }
+.changes li.is-done .tick { color: var(--done); }
+.changes li.is-done .txt { color: var(--muted); }
+
+.cell { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; min-width: 76px; padding: 6px 4px; border-radius: 6px; font-size: 11.5px; font-weight: 600; }
+.cell .g { font-size: 15px; line-height: 1; }
+.cell.done { color: var(--done); background: color-mix(in srgb, var(--done) 11%, transparent); }
+.cell.active { color: var(--active); background: color-mix(in srgb, var(--active) 14%, transparent); box-shadow: inset 0 0 0 1.5px var(--active); }
+.cell.blocked { color: var(--blocked); background: color-mix(in srgb, var(--blocked) 12%, transparent); box-shadow: inset 0 0 0 1.5px var(--blocked); }
+.cell.pending, .cell.skip { color: var(--pending); font-weight: 500; }
+
+.pill { display: inline-block; white-space: nowrap; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.pill.done { color: var(--done); background: color-mix(in srgb, var(--done) 14%, transparent); }
+.pill.active { color: var(--active); background: color-mix(in srgb, var(--active) 15%, transparent); }
+.pill.blocked { color: var(--blocked); background: color-mix(in srgb, var(--blocked) 14%, transparent); }
+.pill.pending { color: var(--muted); background: color-mix(in srgb, var(--pending) 18%, transparent); }
+
+footer { color: var(--muted); font-size: 12.5px; }
+</style>
+
+<div class="wrap" id="app"></div>
+
+<script>
+/* ---------- DATA: the only part the agent edits when progress changes (the <title> tag and the watermark meta tag are set once at creation) ----------
+   Stages are chosen per task: every row's `stages` has one state per entry in `stages`.
+   stage state: "done" | "active" | "pending" | "blocked" | "skip" (skip = not needed for this MR)
+   mr: null means the change has no MR yet.
+   merged: true is FYI only (the user merges). It never counts as progress.
+   checked: the evidence for the last stage (the review gate), with the time of the check. */
+const DATA = {
+  title: "Sample task",
+  sample: true,
+  updated: "2026-01-01 09:00",
+  stages: ["Implement", "Test", "Verify", "Ready for review"],
+  tickets: [
+    {
+      id: "PROJ-1", url: "#", title: "Part one · Short ticket title", dependsOn: "",
+      rows: [
+        { mr: { repo: "service-a", num: 101, url: "#" }, title: "First change set",
+          changes: [{ t: "Change one", done: true }, { t: "Change two", done: true }],
+          stages: ["done", "done", "done", "done"], merged: true, checked: "Pipeline green, 0 unresolved threads, 2026-01-01 08:55" },
+        { mr: { repo: "service-b", num: 57, url: "#" }, title: "Second change set",
+          changes: [{ t: "Change three", done: true }, { t: "Change four", done: false }],
+          stages: ["done", "done", "active", "pending"], next: "Verify on the test environment" }
+      ]
+    },
+    {
+      id: "PROJ-2", url: "#", title: "Part two · Short ticket title", dependsOn: "Needs PROJ-1 done first",
+      rows: [
+        { mr: { repo: "infra", num: 12, url: "#" }, title: "Infrastructure change",
+          changes: [{ t: "Change five", done: true }],
+          stages: ["done", "skip", "done", "active"], next: "Pipeline is still running", checked: "Pipeline running, 0 unresolved threads, 2026-01-01 09:00" },
+        { mr: null, title: "Change not started yet",
+          changes: [{ t: "Change six", done: false }, { t: "Change seven", done: false }],
+          stages: ["blocked", "pending", "pending", "pending"], blockedReason: "Waiting for the infra change" }
+      ]
+    }
+  ]
+};
+
+/* ---------- render ---------- */
+const STATES = ["done", "active", "pending", "blocked", "skip"];
+const GLYPH = { done: "✓", active: "◐", pending: "○", blocked: "✕", skip: "–" };
+const WORD = { done: "Done", active: "In progress", pending: "Waiting", blocked: "Blocked", skip: "n/a" };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const safeUrl = u => (/^(https?:\/\/|#)/.test(u) ? u : "#");
+
+function validate(d) {
+  if (!Array.isArray(d.stages) || !d.stages.length) throw new Error("stages must be a non-empty list");
+  d.tickets.forEach(t => t.rows.forEach(r => {
+    const where = `${t.id} · ${r.title}`;
+    if (!Array.isArray(r.stages) || r.stages.length !== d.stages.length) throw new Error(`${where}: stages needs ${d.stages.length} entries, one per stage`);
+    r.stages.forEach(s => { if (!STATES.includes(s)) throw new Error(`${where}: unknown stage state "${s}"`); });
+    if (r.stages[r.stages.length - 1] === "skip") throw new Error(`${where}: the last stage is the review gate and cannot be skipped`);
+    if (!Array.isArray(r.changes)) throw new Error(`${where}: changes must be a list`);
+    if (r.stages[r.stages.length - 1] === "done") {
+      if (!r.mr) throw new Error(`${where}: an item with no MR cannot pass the review gate`);
+      if (!r.checked) throw new Error(`${where}: the review gate is done but "checked" has no evidence`);
+    }
+  }));
+}
+
+function rowState(row, stageNames) {
+  const used = row.stages.filter(s => s !== "skip");
+  if (used.length && used.every(s => s === "done")) return { kind: "done", label: "Ready for review" };
+  if (row.stages.includes("blocked")) return { kind: "blocked", label: "Blocked" };
+  const at = i => (i === stageNames.length - 1 ? "review gate" : stageNames[i]);
+  const act = row.stages.indexOf("active");
+  if (act >= 0) return { kind: "active", label: "At " + at(act) };
+  if (row.stages.includes("done")) return { kind: "active", label: "Waiting at " + at(row.stages.indexOf("pending")) };
+  return { kind: "pending", label: "Not started" };
+}
+
+function mrLabel(r) {
+  if (!r.mr) return `<span class="nomr">No MR yet</span>`;
+  return `<a class="mrid" href="${esc(safeUrl(r.mr.url))}"><span class="repo">${esc(r.mr.repo)}</span>!${esc(r.mr.num)}</a>`;
+}
+
+function attention(rows) {
+  const items = [];
+  rows.filter(r => r.st.kind === "blocked").forEach(r => items.push({ k: "blocked", what: `${r.ticket.id} · ${r.title}`, why: r.blockedReason || "Blocked" }));
+  rows.filter(r => r.st.kind === "active").forEach(r => items.push({ k: "active", what: `${r.mr ? r.mr.repo + "!" + r.mr.num : r.ticket.id} · ${r.st.label}`, why: r.next ? "Next: " + r.next : r.title }));
+  if (!items.length) return `<li><span class="none">Nothing in progress.</span></li>`;
+  return items.map(i => `<li><span class="dot ${i.k}" style="margin-top:5px"></span><span class="what">${esc(i.what)}</span><span class="why">${esc(i.why)}</span></li>`).join("");
+}
+
+function ticketRows(t) {
+  const done = t.rows.filter(r => r.st.kind === "done").length;
+  const head = `<tr class="group"><td colspan="${4 + DATA.stages.length}"><div class="gh">
+    <a class="tid" href="${esc(safeUrl(t.url))}">${esc(t.id)}</a><span class="ttl">${esc(t.title)}</span>
+    <span class="ms">${done} of ${t.rows.length} ready for review</span>
+    ${t.dependsOn ? `<span class="dep">${esc(t.dependsOn)}</span>` : ""}</div></td></tr>`;
+  const body = t.rows.map(r => {
+    const ch = r.changes.map(c => `<li class="${c.done ? "is-done" : ""}"><span class="tick">${c.done ? "✓" : "○"}</span><span class="txt">${esc(c.t)}</span></li>`).join("");
+    const sc = r.stages.map(s => `<td class="stage"><span class="cell ${s}"><span class="g">${GLYPH[s]}</span>${WORD[s]}</span></td>`).join("");
+    return `<tr>
+      <td class="mr">${mrLabel(r)}<div class="mrtitle">${esc(r.title)}</div>${r.next ? `<div class="next"><b>Next:</b> ${esc(r.next)}</div>` : ""}${r.blockedReason ? `<div class="next"><b>Why:</b> ${esc(r.blockedReason)}</div>` : ""}${r.checked ? `<div class="next"><b>Checked:</b> ${esc(r.checked)}</div>` : ""}</td>
+      <td class="changes"><ul>${ch}</ul></td>${sc}
+      <td><span class="pill ${r.st.kind}">${esc(r.st.label)}</span></td>
+      <td class="fyi${r.merged ? " yes" : ""}">${r.mr ? (r.merged ? "✓ Merged" : "Not merged") : "–"}</td></tr>`;
+  }).join("");
+  return head + body;
+}
+
+function render() {
+  validate(DATA);
+  DATA.tickets.forEach(t => t.rows.forEach(r => { r.st = rowState(r, DATA.stages); }));
+  const rows = DATA.tickets.flatMap(t => t.rows.map(r => ({ ...r, ticket: t })));
+  const countByKind = k => rows.filter(r => r.st.kind === k).length;
+  const mrRows = rows.filter(r => r.mr);
+  const planned = rows.length - mrRows.length;
+  const mergedCount = mrRows.filter(r => r.merged).length;
+  const repos = new Set(mrRows.map(r => r.mr.repo)).size;
+  return `
+  ${DATA.sample ? `<div class="sample"><b>Sample data.</b> Replace this data with the real state of the task.</div>` : ""}
+  <header>
+    <div><h1>${esc(DATA.title)}</h1>
+      <div class="sub"><span class="mono">${DATA.tickets.map(t => esc(t.id)).join(" · ")}</span> · ${mrRows.length} MR${mrRows.length === 1 ? "" : "s"}${planned ? ` + ${planned} not created yet` : ""} across ${repos} repo${repos === 1 ? "" : "s"}</div></div>
+    <div class="stamp">Updated ${esc(DATA.updated)}</div>
+  </header>
+
+  <section class="summary">
+    <div class="panel">
+      <h2>Work items</h2>
+      <div class="counts">
+        <div class="count"><span class="num">${countByKind("done")}</span><span class="lbl"><span class="dot done"></span>ready for review</span></div>
+        <div class="count"><span class="num">${countByKind("active")}</span><span class="lbl"><span class="dot active"></span>in progress</span></div>
+        <div class="count"><span class="num">${countByKind("blocked")}</span><span class="lbl"><span class="dot blocked"></span>blocked</span></div>
+        <div class="count"><span class="num">${countByKind("pending")}</span><span class="lbl"><span class="dot pending"></span>not started</span></div>
+      </div>
+      <div class="fyi-line">FYI: <b>${mergedCount} of ${mrRows.length}</b> MRs merged. Merging is up to you and is not counted above.</div>
+    </div>
+    <div class="panel"><h2>Needs attention</h2><ul class="attn">${attention(rows)}</ul></div>
+  </section>
+
+  <div class="legend">
+    <span><span class="g done">✓</span>Done</span><span><span class="g active">◐</span>In progress</span>
+    <span><span class="g blocked">✕</span>Blocked</span><span><span class="g pending">○</span>Waiting</span><span><span class="g skip">–</span>n/a</span>
+  </div>
+
+  <div class="tablewrap"><table>
+    <thead><tr><th>Merge request</th><th>Changes</th>${DATA.stages.map(s => `<th class="stage">${esc(s)}</th>`).join("")}<th>Status</th><th class="fyi">Merge (FYI)</th></tr></thead>
+    <tbody>${DATA.tickets.map(ticketRows).join("")}</tbody>
+  </table></div>
+
+  <footer>Stages run left to right for each item. An item is ready for review when all stages that apply are done. The last stage is the gate: pipeline green and no unresolved threads. The merge column is information only.</footer>`;
+}
+
+const app = document.getElementById("app");
+try { app.innerHTML = render(); }
+catch (e) { app.innerHTML = `<div class="sample"><b>Data error.</b> ${esc(e.message)}</div>`; }
+</script>

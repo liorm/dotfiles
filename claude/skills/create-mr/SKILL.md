@@ -18,7 +18,7 @@ Create a merge request for the current branch using the GitLab CLI (`glab`).
    - If no ticket is found in the branch name, do **not** fall back to a placeholder like `NFR-000` — it is not a valid ticket. Determine the parent epic from the work's actual domain:
      - Any Remoteblocks work uses `NFR-1861` (`RB Env Management`). This takes precedence even when the service consumes FireService.
      - Work that changes FireService/framework itself uses `NFR-1800` (`NJ - FireService Phase 1`). Do not select it merely because an application is built with FireService.
-     - For other domains, inspect the parents of recent related Jira-backed commits with `acli jira workitem view`. If there is no clear precedent, ask the user for the parent rather than guessing.
+     - For other domains, inspect the parents of recent related Jira-backed commits with `acli jira workitem view`. If there is no clear precedent and the parent cannot be guessed, use the `NFR-19` epic. Do not ask the user.
    - Create the ticket through the `create-jira` workflow: use `acli`, a validated ADF description file, the resolved parent at creation time, and assignment to `lmualem@fireblocks.com`.
    - Use the newly created ticket key (e.g. `NFR-1801`) as the ticket number for the MR title/description going forward.
    - After resolving the ticket key—whether extracted from the branch name or newly created—use `acli` to transition the Jira ticket to **In Progress** before continuing.
