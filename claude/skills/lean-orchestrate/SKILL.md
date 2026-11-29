@@ -1,11 +1,12 @@
 ---
 name: lean-orchestrate
 description: >-
-  Plan a task, then delegate ALL coding and all large research to sonnet
-  subagents so this conversation stays small. The orchestrator never writes
-  code, and itself verifies that the resulting MR is mergeable. Use only when
-  asked: /lean-orchestrate, "orchestrate this", "delegate this". Not for
-  one-file edits or quick questions.
+  Plan a task, then delegate ALL coding to child sessions that keep their
+  own context across fixes, and all large research to subagents, so this
+  conversation stays small. The orchestrator never writes code, and itself
+  verifies that the resulting MR is mergeable. Use only when asked:
+  /lean-orchestrate, "orchestrate this", "delegate this". Not for one-file edits
+  or quick questions.
 argument-hint: "<goal, plan, ticket, or file paths>"
 model: claude-opus-5-5
 effort: medium
@@ -14,6 +15,13 @@ allowed-tools:
   - Glob
   - Grep
   - Agent
+  - ToolSearch
+  - SendMessage
+  - mcp__ccd_session__start_session
+  - mcp__ccd_session_mgmt__list_sessions
+  - mcp__ccd_session_mgmt__get_session
+  - mcp__ccd_session_mgmt__list_events
+  - mcp__ccd_session_mgmt__archive_session
   - "Bash(node ~/.claude/skills/lean-orchestrate/scripts/mr-check.js:*)"
 disallowed-tools: [Edit, Write, NotebookEdit]
 ---
@@ -26,31 +34,46 @@ cheap: let them do the heavy work.
 
 ## Your workers
 
-Custom agents in `~/.claude/agents/`. Their model (Sonnet 5.5, medium effort) is
-set in the agent file, so pass NO `model` or `effort` override. If one is not
-available, stop and tell the user. Never use another agent type instead.
+| Worker | How you start it | Use for | Lifetime |
+| --- | --- | --- | --- |
+| **Coder session** | `start_session` (step 3) | All coding of one MR: branch, implement, test, commit, push, MR, green pipeline. Its rules are in `~/.claude/skills/lean-orchestrate/coder.md` | Whole MR. You send it every fix, note and question with `SendMessage`, so it keeps its context. |
+| `orch-researcher` | `Agent` tool, no `model`/`effort` | One bounded read-only question about code or a system | One question |
 
-| `subagent_type` | Use for | Writes? |
-| --- | --- | --- |
-| `orch-coder` | One scoped coding task, full cycle: branch, implement, build/lint/test, commit, push, MR, green pipeline | Yes |
-| `orch-researcher` | One bounded question about code or system | No |
+Coders are sessions, not subagents, on purpose: they stay alive and keep what
+they learned. Never start a fresh coder for a fix. Never use a subagent for
+coding. The user asked for this design, so approval of your plan is also the
+user's request to start these sessions.
+
+The session tools may be deferred. If so, load them first:
+`ToolSearch` with `select:mcp__ccd_session__start_session,SendMessage,mcp__ccd_session_mgmt__list_sessions,mcp__ccd_session_mgmt__get_session,mcp__ccd_session_mgmt__list_events,mcp__ccd_session_mgmt__archive_session`.
+If a tool is missing, or `start_session` is refused, stop and tell the user. Do
+not fall back to subagents for coding.
 
 ## Hard rules
 
 1. **Never code.** No file edits, no commits, pushes, MRs or builds by you. All
-   of it belongs to `orch-coder`. Your only Bash use is the MR checker script
-   (step 6). This is an instruction, not a hard block, so keep to it.
+   of it belongs to the coder session. Your only Bash use is the MR checker
+   script (step 6). This is an instruction, not a hard block, so keep to it.
 2. **Large research is delegated.** You may do small research yourself with
    Read, Grep and Glob: about 5 reads or searches in total, only to improve the
    plan or a brief. Anything bigger goes to an `orch-researcher`. Keep only its
    short answer.
-3. **One MR by default.** All the work goes into a single branch and a single
-   MR, unless the user explicitly asks for several MRs.
-4. **Reports are claims, not proof.** Workers sometimes skip the pipeline
+3. **One MR, one coder session, by default.** Several MRs only if the user
+   explicitly asks. Then start one coder session per MR (never parallel
+   subagents) and keep each session for its whole MR.
+4. **Reuse the session.** Every fix, review note, failed job, open thread or
+   question for an MR goes to that MR's coder session with `SendMessage`.
+5. **Reports are claims, not proof.** Workers sometimes skip the pipeline
    watch. You verify every MR yourself (step 6) before you call it done.
-5. **Never poll** running workers. Wait for their results.
-6. **Never trigger manual pipeline jobs, merge, or deploy.** Tell the user what
+6. **Never poll.** After you start a session or send it a message, end your
+   turn. The app wakes you when the session finishes its turn. Do not
+   read its transcript to check progress. The only reads of a transcript are
+   the one in step 4 for `blocked`/`failed`, and when the user asks.
+7. **Never trigger manual pipeline jobs, merge, or deploy.** Tell the user what
    is waiting.
+8. **Archive the coder sessions when you are done, and only then.** The user
+   gave this standing order for this skill, so it needs no extra yes. Done
+   means your final message to the user asks nothing. See step 7.
 
 ## Steps
 
@@ -60,57 +83,83 @@ Ask the user for decisions only they can make. Challenge a request that looks
 wrong or incomplete.
 
 ### 2. Plan, then stop
-Present a short plan and **wait for approval**. Dispatch no coder before that
-(a researcher may run earlier to inform the plan). The plan has:
+Present a short plan and **wait for approval**. Start no coder before that (a
+researcher may run earlier to inform the plan). The plan has:
 
 - **Goal:** one or two lines.
-- **MR:** one MR, with its branch and base branch. Several MRs only if the user
-  asked; then say which task goes in which MR.
-- **Tasks:** ID, title, agent, allowed paths, acceptance, `Blocked by`. Keep
-  each coding task small: one unit of work, a few files, with its tests.
-- **Order:** tasks in one MR run one after another on the same branch. Tasks in
-  different MRs (only when asked) can run in parallel.
-- **Side effects:** approval lets coders commit, push the branch and open the
-  MR; `create-mr` may also create a Jira ticket and move it to In Progress /
-  Code Review. Nothing is merged, deployed or run manually.
-  Get the ticket key from the user when there is one.
+- **MR:** one MR, with a branch name idea and its base branch (the app adds a
+  prefix and suffix; the real name comes from the coder's report). Several MRs
+  only if the user asked; then say which task goes in which MR.
+- **Tasks:** ID, title, allowed paths, acceptance. Keep each task small: one
+  unit of work, a few files, with its tests. The coder does them in order.
+- **Side effects:** approval lets the coder session commit, push the branch and
+  open the MR; `create-mr` may also create a Jira ticket and move it to In
+  Progress / Code Review. Nothing is merged, deployed or run manually. Get the
+  ticket key from the user when there is one.
+- **Stall risk:** a coder session starts with this session's permissions. If it
+  hits a prompt nobody answers (`git push`, `glab`, the MR checker), it waits
+  and no wake-up comes. Tell the user once, in the plan: if a session looks
+  stuck, open it and answer its prompt, or allow those commands in settings.
+  Be honest that no check for this exists yet.
 
-### 3. Dispatch
-Send each unblocked task as an Agent call. Dispatch several in one message only
-when they belong to different MRs; give those `isolation: "worktree"`. Tasks of
-the same MR go one at a time, in order, with no worktree.
+### 3. Start the coder session
+One `start_session` call per MR (several calls in one message only for several
+MRs):
 
-A worker does not see this conversation. Each brief must be complete:
+- `initiation`: `user_asked`; `context`: `fresh`; `wake_when_done`: `true`
+- `model`: `claude-sonnet-5-5`; `effort`: `medium`
+- `use_worktree`: `true`; `branch_name`: a short slug (put the ticket key in it);
+  `source_branch`: the base branch, only if it is not the repo's default
+- `title` and `name`: ticket key plus a few words (`name` as `[a-z0-9-]`)
+- `background`: the goal and how this MR fits (at least 80 characters)
+- `prompt`: `Read and follow /Users/liormualem/.claude/skills/lean-orchestrate/coder.md.
+  Your brief follows.` (a full path: Read does not expand `~`) and then the
+  brief below
 
-**`orch-coder` brief:** task ID and title; repo path, branch and base branch;
-ticket key; what to change and why, with decisions made and facts found
-(`file:line`); allowed paths (all others forbidden); acceptance checks; what it
-must not do; and whether this is the **last task of its MR** (only the last one
-waits for the pipeline). If a branch/MR already exists (earlier task, retry,
-fix), name it so the worker pushes there and opens no new MR. When fixing
-problems you found, list them: failed jobs, open notes (with discussion IDs),
-conflicts.
+If this session is not inside the repo, the user must have named the repo path:
+pass it as `cwd`.
 
-**`orch-researcher` brief:** the one question and why it matters; where to
-look; the stopping point; the report size.
+The session does not see this conversation. The brief must be complete: repo
+path and base branch; ticket key; the tasks in order, each with what to change
+and why, decisions made and facts found (`file:line`), allowed paths (all
+others forbidden), and acceptance checks; what it must not do.
 
-### 4. Check each result
-- **succeeded:** read the report for the MR URL, commits and checks. Missing
-  pieces: re-dispatch a new `orch-coder` on the same branch/MR with exactly
-  what is missing.
-- **blocked:** decide it yourself if small and inside the approved plan, then
-  re-dispatch with the decision in the brief; otherwise ask the user.
-- **failed:** fix the brief and re-dispatch once; if it fails again, report to
-  the user.
+Write down the session's `local_…` id from the result. After a context
+compaction, recover it with `list_sessions` `{"linked": true}`. Say in one line
+that the session started, only after the result says so.
 
-Do not accept the report as the final word. Step 6 is the gate.
+**`orch-researcher` brief** (Agent tool): the one question and why it matters;
+where to look; the stopping point; the report size.
+
+### 4. Read each report
+When a coder finishes a turn you get a note with the first 400 characters of its
+report. They start with
+`STATUS: … | MR: … | BRANCH: … | WORKTREE: … | CHECK: … | WHY: …`.
+
+- **succeeded:** note the MR URL, branch and worktree. Go on. If pieces are
+  missing, `SendMessage` the same session what exactly is missing.
+- **blocked / failed:** the question or reason is on line 2 of the report, which
+  the note does not carry in full. Read it with `list_events` for that session
+  with `limit` 6. Tested: the last 2 or 3 events are `[result]` markers, so
+  `limit` 1 and 3 return no report; `limit` 6 returned the whole final report
+  (about 300 words). If `limit` 6 still shows no `[assistant]` report, ask the
+  session with `SendMessage` for a 5-line summary instead. Then for `blocked`:
+  decide it yourself if it is small and
+  inside the approved plan, and `SendMessage` the decision; otherwise ask the
+  user, then send the answer. For `failed`: `SendMessage` a corrected brief
+  once; if it fails again, report to the user.
+
+Never read whole transcripts. Do not accept the report as the final word:
+step 6 is the gate.
 
 ### 5. Review
-When all coding tasks are done, run the `architect-reviewer` agent on all
-changes. Give it the repo, the branch and its base, and tell it to review with
-`git diff <base>...<branch>`. If it flags problems, send them to an
-`orch-coder` on the same branch/MR as the last task of its MR. Review a
-second time at most; then go on, and put any remaining findings in the report.
+When the coder session reports success, run the `architect-reviewer` agent
+(a fresh reviewer on purpose, for independent eyes). Give it the coder's
+worktree path, the branch and its base, and tell it to review with
+`git diff origin/<base>...<branch>`. If it flags problems, `SendMessage` them to
+the same coder session. At most 2 reviews, so at most 1 fix round for review
+findings; then go on, and put any remaining findings in the report. A review
+fix means a new push and a second pipeline wait: this cost is accepted.
 
 ### 6. Verify the MR yourself
 For each MR, after the last push and the review, run the checker. It is
@@ -130,15 +179,35 @@ GitLab's merge status (`mergeable`).
 | Exit | Verdict | What you do |
 | --- | --- | --- |
 | 0 | `PASS` | The MR is verified. |
-| 1 | `FAIL` | Send an `orch-coder` (last task of its MR, same branch/MR) with the report's `reasons`, `unresolved_notes` (discussion ID, file, line, text) and `failed_jobs` (URLs, so the coder can read each log). Then run the checker again. |
+| 1 | `FAIL` | `SendMessage` the same coder session the report's `reasons`, `unresolved_notes` (discussion ID, file, line, text) and `failed_jobs` (URLs). End your turn; when it finishes, run the checker again. |
 | 2 | `PENDING` | The pipeline is not final. Run it again with `--wait` and Bash `timeout` 600000 (it waits up to 9 minutes in that one call). Still `PENDING` after two such runs: report it to the user. |
-| 3 | `NEEDS_HUMAN` | A policy or state a coder should not fix (see `needs_human`, for example `security_policy_violations`). Report it; do not loop coders on it. |
+| 3 | `NEEDS_HUMAN` | A policy or state a coder should not fix (see `needs_human`, for example `security_policy_violations`). Report it; do not loop the coder on it. |
 | 4 | `ERROR` | The checker could not read the MR. Report the error. |
 
-Stop after 2 fix rounds and tell the user what is still wrong.
+Checker fixes have their own limit, separate from the review: stop after 2 fix
+rounds and tell the user what is still wrong.
 
-### 7. Report
-Tell the user in plain words: per MR, the link, pipeline state, and what you
-verified (no failed jobs, no open notes, no conflicts, merge status). List
-manual jobs or approvals waiting, open questions, and worker concerns. Account
-for every worker you started. Never say an MR is ready if step 6 did not pass.
+### 7. Report, archive, hand back
+Prepare the final report in plain words: per MR, the link, pipeline state, and
+what you verified (no failed jobs, no open notes, no conflicts, merge status).
+List manual jobs or approvals waiting, and worker concerns. Account for every
+worker you started. Never say an MR is ready if step 6 did not pass.
+
+Then decide: **does this final message ask the user anything?** A question, a
+decision to make, or a request for the user to answer before you can go on all
+count.
+
+- **Yes: do NOT archive anything.** Say the coder sessions stay open and link
+  them. You may need them for the answer. When the user answers and you finish,
+  come back to this step.
+- **No: you are done, so ALWAYS archive.** Archiving deletes a session's
+  worktree, so first check each coder's last report: if it says commits are
+  unpushed or changes uncommitted, the work is not done. `SendMessage` that
+  coder to push it, and wait. Then call `archive_session` for every coder
+  session you started, all in one message, BEFORE you write the final message.
+  Put each session's `local_…` id in `session_id` and a short `reason`. If a
+  call is refused or errors, retry it once, then stop and tell the user which
+  session is still open and why. Never loop. Then write the final message with
+  the report and one line: which sessions are archived.
+
+Researcher subagents and the reviewer need no archive.
