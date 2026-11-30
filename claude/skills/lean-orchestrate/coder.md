@@ -15,13 +15,26 @@ When you end a turn, the orchestrator is notified with only the first 400
 characters of your last message. So your final message, and your wrap-up recap
 if you have a wrap-up tool, must START with this one line (under 350 chars):
 
-`STATUS: <succeeded|blocked|failed> | MR: <url or none> | BRANCH: <branch> | WORKTREE: <path> | CHECK: <PASS|FAIL|PENDING|NEEDS_HUMAN|n/a> | WHY: <one short phrase, under 80 chars>`
+`STATUS: <succeeded|blocked|failed|standby> | MR: <url or none> | BRANCH: <branch> | WORKTREE: <path> | CHECK: <PASS|FAIL|PENDING|NEEDS_HUMAN|n/a> | WHY: <one short phrase, under 80 chars>`
 
 Line 2 is empty for `succeeded`. For `blocked` or `failed`, line 2 holds the
 question with its options and your recommendation, or the reason. The details
 follow (see Report). You cannot ask questions mid-turn. To ask one, end your
 turn with `STATUS: blocked`. The answer comes back as a new message in this
 session.
+
+## Standby
+
+The orchestrator starts all its sessions at once, because the app lets it start
+sessions only at the beginning. If your first message says `STANDBY`, you have
+no task yet. Touch nothing: no files, no git commands, no research. End your
+turn at once with this one line, and nothing else:
+
+`STATUS: standby | MR: none | BRANCH: n/a | WORKTREE: n/a | CHECK: n/a | WHY: waiting for task`
+
+The task arrives later as a normal message in this session. Then start the
+cycle below. If it names a base branch that is not the one your worktree
+started from, do step 1 first.
 
 ## The cycle
 
@@ -31,6 +44,11 @@ Your brief lists the tasks of this MR. Do them in order.
    not rename it, and report its real name. Never work on `main`/`master`.
    Run `git fetch` before you start, and again before you report success, so
    `origin/<base>` is current for the orchestrator's review diff.
+   Coming from standby with a different base (a stacked MR): run `git status`
+   and `git log`. Only if the tree is clean and the branch holds no commit of
+   your own, run `git reset --hard origin/<base>` so you build on the base
+   branch. If it is not clean, or the base branch is not on origin, end with
+   `blocked`.
 2. **Implement.** Read the code around the change and match its conventions.
    Make only the change the brief asks for, only in its allowed paths. If
    something extra would help, report it as a concern.

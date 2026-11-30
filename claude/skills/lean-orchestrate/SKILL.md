@@ -61,6 +61,11 @@ not fall back to subagents for coding.
 3. **One MR, one coder session, by default.** Several MRs only if the user
    explicitly asks. Then start one coder session per MR (never parallel
    subagents) and keep each session for its whole MR.
+   **Start ALL coder sessions at the start, in one go (step 3).** The app
+   refuses `start_session` in any turn that a wake-up or a note started, and it
+   only works in a turn that the user's own message started. So you cannot
+   start a session later, for example when a stacked MR is its turn. A session
+   that has no task yet waits in standby (see step 3).
 4. **Reuse the session.** Every fix, review note, failed job, open thread or
    question for an MR goes to that MR's coder session with `SendMessage`.
 5. **Reports are claims, not proof.** Workers sometimes skip the pipeline
@@ -89,7 +94,8 @@ researcher may run earlier to inform the plan). The plan has:
 - **Goal:** one or two lines.
 - **MR:** one MR, with a branch name idea and its base branch (the app adds a
   prefix and suffix; the real name comes from the coder's report). Several MRs
-  only if the user asked; then say which task goes in which MR.
+  only if the user asked; then say which task goes in which MR, which MRs
+  start now, and which wait in standby (all sessions still start at once).
 - **Tasks:** ID, title, allowed paths, acceptance. Keep each task small: one
   unit of work, a few files, with its tests. The coder does them in order.
 - **Side effects:** approval lets the coder session commit, push the branch and
@@ -102,14 +108,37 @@ researcher may run earlier to inform the plan). The plan has:
   stuck, open it and answer its prompt, or allow those commands in settings.
   Be honest that no check for this exists yet.
 
-### 3. Start the coder session
-One `start_session` call per MR (several calls in one message only for several
-MRs):
+### 3. Start ALL coder sessions now
+This turn is the user's approval message, so `start_session` works now. Later
+wake-up turns cannot start sessions. So start every session this plan needs in
+ONE message, one `start_session` call per MR, before you end the turn. This
+includes sessions whose MR cannot start yet (it stacks on another MR's branch,
+or it must wait for a decision).
+
+- An MR that can start now gets its real brief (see below).
+- An MR that must wait gets a **standby brief**: the same `prompt` start line,
+  then `STANDBY: do nothing now. Do not touch the repo. Your task will arrive
+  later as a message in this session.` plus one line on what the MR will be.
+  The coder ends its turn at once with `STATUS: standby` (see `coder.md`).
+  Give it a short `background` too (at least 80 characters).
+- When you want a standby session to work (for example, the MR it stacks on has
+  its checker `PASS` and its branch is pushed), `SendMessage` it the real
+  brief, with the base branch named in it. It starts with all its context
+  ready.
+- A `STATUS: standby` note from a coder needs no action. Do not answer it. Wait
+  for the real reports.
+- If the plan changes and you need one more session later, you cannot start
+  it. Tell the user and ask them to say "go"; start it in the turn their
+  message begins.
+
+Parameters of each call:
 
 - `initiation`: `user_asked`; `context`: `fresh`; `wake_when_done`: `true`
 - `model`: `claude-sonnet-5-5`; `effort`: `medium`
 - `use_worktree`: `true`; `branch_name`: a short slug (put the ticket key in it);
-  `source_branch`: the base branch, only if it is not the repo's default
+  `source_branch`: the base branch, only if it is not the repo's default. A
+  stacked MR's base branch does not exist yet: leave `source_branch` out. The
+  coder moves to the right base when its real brief arrives.
 - `title` and `name`: ticket key plus a few words (`name` as `[a-z0-9-]`)
 - `background`: the goal and how this MR fits (at least 80 characters)
 - `prompt`: `Read and follow /Users/liormualem/.claude/skills/lean-orchestrate/coder.md.
@@ -124,9 +153,10 @@ path and base branch; ticket key; the tasks in order, each with what to change
 and why, decisions made and facts found (`file:line`), allowed paths (all
 others forbidden), and acceptance checks; what it must not do.
 
-Write down the session's `local_…` id from the result. After a context
-compaction, recover it with `list_sessions` `{"linked": true}`. Say in one line
-that the session started, only after the result says so.
+Write down each session's `local_…` id from the results, next to its MR. After a
+context compaction, recover them with `list_sessions` `{"linked": true}`. Say in
+one line which sessions started (and which wait in standby), only after the
+results say so.
 
 **`orch-researcher` brief** (Agent tool): the one question and why it matters;
 where to look; the stopping point; the report size.
@@ -136,6 +166,7 @@ When a coder finishes a turn you get a note with the first 400 characters of its
 report. They start with
 `STATUS: … | MR: … | BRANCH: … | WORKTREE: … | CHECK: … | WHY: …`.
 
+- **standby:** the session is waiting for its task. Nothing to do (step 3).
 - **succeeded:** note the MR URL, branch and worktree. Go on. If pieces are
   missing, `SendMessage` the same session what exactly is missing.
 - **blocked / failed:** the question or reason is on line 2 of the report, which

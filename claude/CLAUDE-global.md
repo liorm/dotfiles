@@ -27,3 +27,6 @@ After completing any coding task, run an `architect-review` agent to review ALL 
    - Minimal footprint — no unnecessary abstractions, no leftover scaffolding
 
 Do NOT skip the review. If the reviewer flags issues, fix them and re-review until the code passes. Only present the result to Mr. Wolf after the architect review passes.
+
+## UX Review
+After any change to frontend/UI files (components, pages, styles, UI copy), also run the `ux-reviewer` agent on the changes, in addition to `architect-review`. It checks the code and walks the changed flow in a browser. Fix every Blocker and re-review until the verdict is PASS or PASS WITH NOTES. If the agent cannot run the app, tell Mr. Wolf that the browser check was skipped and why. Project design-system and tone conventions win over generic rules.
