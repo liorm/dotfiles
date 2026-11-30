@@ -46,9 +46,9 @@ Your brief lists the tasks of this MR. Do them in order.
    `origin/<base>` is current for the orchestrator's review diff.
    Coming from standby with a different base (a stacked MR): run `git status`
    and `git log`. Only if the tree is clean and the branch holds no commit of
-   your own, run `git reset --hard origin/<base>` so you build on the base
-   branch. If it is not clean, or the base branch is not on origin, end with
-   `blocked`.
+   your own, run `git merge --ff-only origin/<base>` so you build on the base
+   branch. If it is not clean, the base branch is not on origin, or the merge
+   does not fast-forward, end with `blocked`. Never reset or rewrite history.
 2. **Implement.** Read the code around the change and match its conventions.
    Make only the change the brief asks for, only in its allowed paths. If
    something extra would help, report it as a concern.

@@ -58,12 +58,17 @@ not fall back to subagents for coding.
    Read, Grep and Glob: about 5 reads or searches in total, only to improve the
    plan or a brief. Anything bigger goes to an `orch-researcher`. Keep only its
    short answer.
-3. **One MR, one coder session, by default.** Several MRs only if the user
-   explicitly asks. Then start one coder session per MR (never parallel
-   subagents) and keep each session for its whole MR.
+3. **Parallelize whenever you can. Serial is the exception, and you must
+   justify it.** Independent work runs side by side: one coder session per MR
+   (never subagents for coding), each kept for its whole MR. Split the work into
+   several MRs when tasks have separate allowed paths and none needs another's
+   output. Keep tasks in ONE MR only when they share files, or one needs the
+   other's code to work. Do not choose one MR just to keep things simple: that
+   hides parallel work and makes the run slower. Stack MRs (or hold one in
+   standby) only for a real dependency, and name it in the plan.
    **Start ALL coder sessions at the start, in one go (step 3).** The app
-   refuses `start_session` in any turn that a wake-up or a note started, and it
-   only works in a turn that the user's own message started. So you cannot
+   usually refuses `start_session` in a turn that a wake-up or a note started,
+   and it reliably works only in a turn that the user's own message started. So you cannot
    start a session later, for example when a stacked MR is its turn. A session
    that has no task yet waits in standby (see step 3).
 4. **Reuse the session.** Every fix, review note, failed job, open thread or
@@ -88,16 +93,34 @@ Ask the user for decisions only they can make. Challenge a request that looks
 wrong or incomplete.
 
 ### 2. Plan, then stop
-Present a short plan and **wait for approval**. Start no coder before that (a
-researcher may run earlier to inform the plan). The plan has:
+First do a **split check**: list the tasks, give each its allowed paths and the
+other tasks it needs output from. Tasks with separate paths and no needs are
+independent: they become separate MRs that run in parallel. Check every pair of
+parallel MRs for shared files (also shared docs like `agent.md`, lockfiles,
+schemas, a shared helper both must change). If two share a file, put them in
+one MR, or give the shared change to one MR and stack the other on it.
+Several independent research questions also run in parallel, as several
+`orch-researcher` calls in ONE message.
+
+A chain of stacked MRs (B, then C on B, then D on C) is a warning sign: it runs
+one MR at a time. Cut the work along its seams first. Often the part that makes
+two MRs depend on each other is small (a tool registration, one shared type).
+Give that part to the first MR, or to a tiny MR of its own, and let the rest of
+each MR run in parallel. Stack only what truly cannot be separated.
+
+Then present a short plan and **wait for approval**. Start no coder before that
+(a researcher may run earlier to inform the plan). The plan has:
 
 - **Goal:** one or two lines.
-- **MR:** one MR, with a branch name idea and its base branch (the app adds a
-  prefix and suffix; the real name comes from the coder's report). Several MRs
-  only if the user asked; then say which task goes in which MR, which MRs
-  start now, and which wait in standby (all sessions still start at once).
+- **MRs:** per MR: a branch name idea and its base branch (the app adds a
+  prefix and suffix; the real name comes from the coder's report), and its
+  tasks. Say which MRs run in parallel, which depends on which (and why), and
+  for each parallel pair, that you checked their paths do not overlap. If you
+  chose fewer MRs than there are independent tasks, say why. Say which MRs
+  start now and which wait in standby (all sessions still start at once).
 - **Tasks:** ID, title, allowed paths, acceptance. Keep each task small: one
-  unit of work, a few files, with its tests. The coder does them in order.
+  unit of work, a few files, with its tests. Inside one MR the coder does its
+  tasks in order.
 - **Side effects:** approval lets the coder session commit, push the branch and
   open the MR; `create-mr` may also create a Jira ticket and move it to In
   Progress / Code Review. Nothing is merged, deployed or run manually. Get the
@@ -106,7 +129,8 @@ researcher may run earlier to inform the plan). The plan has:
   hits a prompt nobody answers (`git push`, `glab`, the MR checker), it waits
   and no wake-up comes. Tell the user once, in the plan: if a session looks
   stuck, open it and answer its prompt, or allow those commands in settings.
-  Be honest that no check for this exists yet.
+  Be honest that no check for this exists yet. More parallel sessions mean more
+  chances for it.
 
 ### 3. Start ALL coder sessions now
 This turn is the user's approval message, so `start_session` works now. Later
@@ -183,9 +207,18 @@ report. They start with
 Never read whole transcripts. Do not accept the report as the final word:
 step 6 is the gate.
 
+**Batching.** The app wakes you only when none of your sessions is still
+working, and one wake-up may carry notes from several coders. Handle ALL notes
+of the wake-up in this one turn: read every report, and send every
+`SendMessage`, start every review (step 5) and run every checker (step 6) in
+the same message where they do not depend on each other. Never handle one MR
+per turn. When a coder session finishes while others still run, you are not
+woken until they stop; that is expected.
+
 ### 5. Review
-When the coder session reports success, run the `architect-reviewer` agent
-(a fresh reviewer on purpose, for independent eyes). Give it the coder's
+When a coder session reports success, run the `architect-reviewer` agent
+(a fresh reviewer on purpose, for independent eyes). With several MRs, start
+one reviewer per MR, all in ONE message. Give it the coder's
 worktree path, the branch and its base, and tell it to review with
 `git diff origin/<base>...<branch>`. If it flags problems, `SendMessage` them to
 the same coder session. At most 2 reviews, so at most 1 fix round for review
@@ -193,7 +226,8 @@ findings; then go on, and put any remaining findings in the report. A review
 fix means a new push and a second pipeline wait: this cost is accepted.
 
 ### 6. Verify the MR yourself
-For each MR, after the last push and the review, run the checker. It is
+For each MR, after the last push and the review, run the checker (for several
+MRs, all checker calls in one message). It is
 read-only and it is your only way to verify: do not rebuild its checks by hand
 with `glab`.
 
