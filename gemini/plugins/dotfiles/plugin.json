@@ -1,0 +1,11 @@
+{
+  "name": "dotfiles",
+  "displayName": "Dotfiles Workflow & Agents",
+  "version": "1.0.0",
+  "description": "Personal skills and review, research, coding, and test-resolution subagents tracked in dotfiles.",
+  "suggestedPrompts": [
+    "Review my recent UI changes with ux-reviewer",
+    "Run architect-reviewer on the current diff",
+    "Diagnose the failing tests with test-failure-resolver"
+  ]
+}

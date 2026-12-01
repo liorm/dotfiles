@@ -37,7 +37,9 @@ cheap: let them do the heavy work.
 | Worker | How you start it | Use for | Lifetime |
 | --- | --- | --- | --- |
 | **Coder session** | `start_session` (step 3) | All coding of one MR: branch, implement, test, commit, push, MR, green pipeline. Its rules are in `~/.claude/skills/lean-orchestrate/coder.md` | Whole MR. You send it every fix, note and question with `SendMessage`, so it keeps its context. |
-| `orch-researcher` | `Agent` tool, no `model`/`effort` | One bounded read-only question about code or a system | One question |
+| `orch-researcher` | `Agent` tool (no `model`/`effort` in Claude; `Model: 'flash'` in Antigravity) | One bounded read-only question about code or a system | One question |
+
+> **Antigravity note:** When running in Antigravity (where `agents/*.md` cannot pin a model), always pass `Model: 'flash'` when calling `invoke_subagent` for `orch-researcher` (or `orch-coder` if used as a subagent), equivalent to Sonnet.
 
 Coders are sessions, not subagents, on purpose: they stay alive and keep what
 they learned. Never start a fresh coder for a fix. Never use a subagent for
