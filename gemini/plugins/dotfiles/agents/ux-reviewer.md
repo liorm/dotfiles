@@ -21,24 +21,26 @@ tools: [read_file, run_command, manage_task]
 
 ## Step 2: Static review
 
-Read these files with absolute paths (`/Users/liormualem/.claude/skills/...`). Do not fetch rules from the network.
+Read these files with absolute paths (`/home/ubuntu/projects/dotfiles/gemini/plugins/dotfiles/skills/...`). Do not fetch rules from the network.
 
-1. Always: `/Users/liormualem/.claude/skills/web-design-guidelines/references/command.md`. Apply its rules to the changed files.
-2. If the change adds or changes components: read the matching file in `/Users/liormualem/.claude/skills/building-components/references/` (`accessibility.mdx` for keyboard and ARIA, `design-tokens.mdx` for tokens, `composition.mdx` for APIs). `SKILL.md` there is only an index.
-3. For React component APIs: read `/Users/liormualem/.claude/skills/vercel-composition-patterns/SKILL.md`, then open the rule files it points to under `rules/`.
+1. Always: `/home/ubuntu/projects/dotfiles/gemini/plugins/dotfiles/skills/web-design-guidelines/references/command.md`. Apply its rules to the changed files.
+2. If the change adds or changes components: read the matching file in `/home/ubuntu/projects/dotfiles/gemini/plugins/dotfiles/skills/building-components/references/` (`accessibility.mdx` for keyboard and ARIA, `design-tokens.mdx` for tokens, `composition.mdx` for APIs). `SKILL.md` there is only an index.
+3. For React component APIs: read `/home/ubuntu/projects/dotfiles/gemini/plugins/dotfiles/skills/vercel-composition-patterns/SKILL.md`, then open the rule files it points to under `rules/`.
 
 ## Step 3: Walk the flow in a browser
 
-A static check cannot see a broken flow. If the app can be started (check `package.json` scripts and the README):
+A static check cannot see a broken flow. This environment is a headless Linux sandbox with Playwright Chromium installed (`~/.cache/ms-playwright/chromium-*`), so you do **not** need `browser_*` MCP tools or an interactive desktop Chrome — drive headless Playwright directly via `run_command`.
 
-1. Start the dev server in the background (`run_in_background`), wait until it answers, record its PID, and `kill` it via Bash when you finish.
-2. Open the changed screen with the Playwright tools. Do the main task as a user would. Take numbered screenshots (1, 2, 3...) at each step.
-3. Repeat at a narrow width (375px) with `browser_resize`.
-4. Use the keyboard only: Tab through the screen, press Enter and Escape. Focus must be visible and never trapped.
-5. Hover disabled controls: they must explain why they are disabled.
-6. Check the console for errors. Close the browser with `browser_close` at the end.
+If the app can be started (check `package.json` scripts and the README):
 
-If you cannot run the app, say so at the top of the report. Never claim a flow works if you did not see it.
+1. Start the dev/preview server in the background (`run_command` with `IsDaemon: true`, or managed inside a one-off Playwright script), wait until it answers on localhost, and stop/kill it when you finish.
+2. Run a headless Playwright script (`node` or `bun` using `playwright` / `playwright-core` with `{ headless: true }`) to open the changed screen and walk the main task as a user would. Capture numbered screenshots (`/tmp/ux-review-1.png`, ...) at each step and inspect them with `read_file` if visual layout is in doubt.
+3. Repeat at a narrow mobile width (`375x812` or `390x844`) via `page.setViewportSize(...)` and check for horizontal overflow, clipped text, or undersized tap targets.
+4. Use the keyboard only (`page.keyboard.press("Tab")`, `Enter`, `Escape`): verify focus is visible, moves logically, and is never trapped.
+5. Check disabled controls (hover / inspect `title` / `aria-describedby` / surrounding hint) to verify they explain why they are disabled.
+6. Record `page.on("console", ...)` and `page.on("pageerror", ...)` and fail on uncaught console/page errors. Close the browser (`browser.close()`) and stop the server at the end.
+
+Only report `Browser walkthrough: not possible` if the app itself cannot be started or authenticated locally — never skip it merely because `browser_*` MCP tools or a GUI browser are unavailable. Never claim a flow works if you did not run and observe it.
 
 ## Step 4: Logic checklist (check every item)
 
