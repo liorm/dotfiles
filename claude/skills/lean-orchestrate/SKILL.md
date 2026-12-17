@@ -22,7 +22,7 @@ allowed-tools:
   - mcp__ccd_session_mgmt__get_session
   - mcp__ccd_session_mgmt__list_events
   - mcp__ccd_session_mgmt__archive_session
-  - "Bash(node ~/.claude/skills/lean-orchestrate/scripts/mr-check.js:*)"
+  - "Bash(node *scripts/mr-check.js*)"
 disallowed-tools: [Edit, Write, NotebookEdit]
 ---
 
@@ -36,7 +36,7 @@ cheap: let them do the heavy work.
 
 | Worker | How you start it | Use for | Lifetime |
 | --- | --- | --- | --- |
-| **Coder session** | `start_session` (step 3) | All coding of one MR: branch, implement, test, commit, push, MR, green pipeline. Its rules are in `~/.claude/skills/lean-orchestrate/coder.md` | Whole MR. You send it every fix, note and question with `SendMessage`, so it keeps its context. |
+| **Coder session** | `start_session` (step 3) | All coding of one MR: branch, implement, test, commit, push, MR, green pipeline. Its rules are in `coder.md`, next to this file | Whole MR. You send it every fix, note and question with `SendMessage`, so it keeps its context. |
 | `orch-researcher` | `Agent` tool (no `model`/`effort` in Claude; `Model: 'flash'` in Antigravity) | One bounded read-only question about code or a system | One question |
 
 > **Antigravity note:** When running in Antigravity (where `agents/*.md` cannot pin a model), always pass `Model: 'flash'` when calling `invoke_subagent` for `orch-researcher` (or `orch-coder` if used as a subagent), equivalent to Sonnet.
@@ -114,9 +114,9 @@ Then present a short plan and **wait for approval**. Start no coder before that
 (a researcher may run earlier to inform the plan). The plan has:
 
 - **Goal:** one or two lines.
-- **MRs:** per MR: a branch name idea and its base branch (the app adds a
-  prefix and suffix; the real name comes from the coder's report), and its
-  tasks. Say which MRs run in parallel, which depends on which (and why), and
+- **MRs:** per MR: its session's Mr. name (for example `Mr. Locke`, see step
+  3), a branch name idea and its base branch (the app adds a prefix and
+  suffix; the real name comes from the coder's report), and its tasks. Say which MRs run in parallel, which depends on which (and why), and
   for each parallel pair, that you checked their paths do not overlap. If you
   chose fewer MRs than there are independent tasks, say why. Say which MRs
   start now and which wait in standby (all sessions still start at once).
@@ -165,11 +165,15 @@ Parameters of each call:
   `source_branch`: the base branch, only if it is not the repo's default. A
   stacked MR's base branch does not exist yet: leave `source_branch` out. The
   coder moves to the right base when its real brief arrives.
-- `title` and `name`: ticket key plus a few words (`name` as `[a-z0-9-]`)
+- `title` and `name`: the session's **Mr. name** (see below). `title` is
+  `Mr. <Name> · <ticket key> <few words>`; `name` is the same in `[a-z0-9-]`,
+  for example `mr-locke`.
 - `background`: the goal and how this MR fits (at least 80 characters)
-- `prompt`: `Read and follow /Users/liormualem/.claude/skills/lean-orchestrate/coder.md.
-  Your brief follows.` (a full path: Read does not expand `~`) and then the
-  brief below
+- `prompt`: `Read and follow ${CLAUDE_SKILL_DIR}/coder.md.
+  Your brief follows.` and then the brief below. The coder session cannot see
+  this skill or its variables, so write the **resolved absolute path** of this
+  skill's folder (the "Base directory for this skill"), never the literal
+  `${CLAUDE_SKILL_DIR}` and never `~` (Read does not expand it)
 
 If this session is not inside the repo, the user must have named the repo path:
 pass it as `cwd`.
@@ -179,7 +183,17 @@ path and base branch; ticket key; the tasks in order, each with what to change
 and why, decisions made and facts found (`file:line`), allowed paths (all
 others forbidden), and acceptance checks; what it must not do.
 
-Write down each session's `local_…` id from the results, next to its MR. After a
+**Mr. names.** Every coder session gets a name of the form `Mr. <Name>`, never
+"MR-A" or "MR B". `<Name>` is a real person's surname, or a real first name,
+that fits what the session does best: through the person's fame, craft or the
+name's meaning. Examples: tokens and auth, `Mr. Locke`; a data engine,
+`Mr. Diesel`; docs, `Mr. Webster`; UI, `Mr. Monet`; migration, `Mr. Moses`;
+tests, `Mr. Holmes`. Pick a short, easy name. Give each session a different
+one, and do not use "Mr. Wolf" (that is the user). Use the Mr. name when you
+talk to the user (plan, reports, questions) and in briefs. Choose the names in
+the plan (step 2), so the user can see and change them.
+
+Write down each session's `local_…` id from the results, next to its Mr. name. After a
 context compaction, recover them with `list_sessions` `{"linked": true}`. Say in
 one line which sessions started (and which wait in standby), only after the
 results say so.
@@ -234,10 +248,13 @@ read-only and it is your only way to verify: do not rebuild its checks by hand
 with `glab`.
 
 ```bash
-node ~/.claude/skills/lean-orchestrate/scripts/mr-check.js <mr-url> [--wait]
+node "${CLAUDE_SKILL_DIR}/scripts/mr-check.js" <mr-url> [--wait]
 ```
 
-(`<iid> -R <group/project>` also works.) Use the exact `~/.claude/...` path.
+(`<iid> -R <group/project>` also works.) `${CLAUDE_SKILL_DIR}` is the folder
+that holds this `SKILL.md`; the shell runs inside the repo, so do not use a bare
+relative path. If it fails with `Cannot find module '/scripts/mr-check.js'`,
+the variable was empty: use the "Base directory for this skill" path instead.
 It prints one JSON report, and its exit code is the verdict. It checks the MR's
 own pipeline (for the latest commit, finished, `success` or `manual`; jobs
 "allowed to fail" are ignored), unresolved review threads, merge conflicts, and
@@ -255,7 +272,7 @@ Checker fixes have their own limit, separate from the review: stop after 2 fix
 rounds and tell the user what is still wrong.
 
 ### 7. Report, archive, hand back
-Prepare the final report in plain words: per MR, the link, pipeline state, and
+Prepare the final report in plain words: per MR (by its Mr. name), the link, pipeline state, and
 what you verified (no failed jobs, no open notes, no conflicts, merge status).
 List manual jobs or approvals waiting, and worker concerns. Account for every
 worker you started. Never say an MR is ready if step 6 did not pass.

@@ -81,10 +81,13 @@ not write your own wait loop. Use the checker in ONE foreground Bash call with
 `timeout` 600000:
 
 ```bash
-node ~/.claude/skills/lean-orchestrate/scripts/mr-check.js <mr-url> --wait
+node "<skill-dir>/scripts/mr-check.js" <mr-url> --wait
 ```
 
-(`<iid> -R <group/project>` also works.) It waits up to 9 minutes for the MR's
+`<skill-dir>` is the folder that holds this `coder.md` (the path you were told
+to read it from), so the checker is the `scripts/mr-check.js` next to this file.
+Use that absolute path; do not guess `~/.claude/...`. (`<iid> -R <group/project>`
+also works.) It waits up to 9 minutes for the MR's
 own pipeline to finish for your latest commit, then prints a JSON report. The
 exit code is the verdict:
 
