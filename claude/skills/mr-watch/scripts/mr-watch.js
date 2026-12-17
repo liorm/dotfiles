@@ -59,16 +59,21 @@ function check(opts, seconds) {
   return JSON.parse(r.stdout);
 }
 
+/**
+ * Merge exactly the commit that mr-check verified: `--sha` makes GitLab refuse if the branch moved
+ * since. Returns null on success, or the error text.
+ */
 function merge(report) {
   const repo = new URL(report.mr.url).pathname.replace(/\/-\/merge_requests\/.*$/, '').slice(1);
   try {
-    execFileSync('glab', ['mr', 'merge', String(report.mr.iid), '-R', repo, '--remove-source-branch', '--yes'], {
+    execFileSync('glab', ['mr', 'merge', String(report.mr.iid), '-R', repo, '--sha', report.mr.sha, '--remove-source-branch', '--yes'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: 120_000,
     });
+    return null;
   } catch (e) {
-    die(`glab mr merge failed: ${(e.stderr || e.message || '').toString().trim()}`);
+    return (e.stderr || e.message || '').toString().trim();
   }
 }
 
@@ -94,7 +99,13 @@ function main() {
     }
     // PASS.
     if (!opts.merge) return done(report, 'READY', 0);
-    merge(report);
+    const failure = merge(report);
+    if (failure) {
+      const now = check(opts, 0);
+      if (now.mr.state === 'merged') return done(now, 'MERGED', 0);
+      if (now.mr.sha !== report.mr.sha) continue; // the branch moved: verify the new commit first
+      die(`glab mr merge failed: ${failure}`);
+    }
     const after = check(opts, 60);
     return after.mr.state === 'merged' ? done(after, 'MERGED', 0) : done(after, 'PENDING', 2);
   }
