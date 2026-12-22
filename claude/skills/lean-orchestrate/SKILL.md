@@ -8,7 +8,7 @@ description: >-
   /lean-orchestrate, "orchestrate this", "delegate this". Not for one-file edits
   or quick questions.
 argument-hint: "<goal, plan, ticket, or file paths>"
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: medium
 allowed-tools:
   - Read
@@ -160,7 +160,7 @@ or it must wait for a decision).
 Parameters of each call:
 
 - `initiation`: `user_asked`; `context`: `fresh`; `wake_when_done`: `true`
-- `model`: `claude-sonnet-5-5`; `effort`: `medium`
+- `model`: `claude-sonnet-5-6`; `effort`: `medium`
 - `use_worktree`: `true`; `branch_name`: a short slug (put the ticket key in it);
   `source_branch`: the base branch, only if it is not the repo's default. A
   stacked MR's base branch does not exist yet: leave `source_branch` out. The

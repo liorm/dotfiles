@@ -2,7 +2,7 @@
 name: ux-reviewer
 description: Reviews frontend/UI changes for logical UX, accessibility and what the user sees. Run after any change to UI code (components, pages, styles, copy) before presenting results. Reads the code AND walks the changed flow in a real browser.
 tools: Read, Write, Grep, Glob, LS, Bash, mcp__playwright__browser_navigate, mcp__playwright__browser_snapshot, mcp__playwright__browser_take_screenshot, mcp__playwright__browser_click, mcp__playwright__browser_type, mcp__playwright__browser_select_option, mcp__playwright__browser_hover, mcp__playwright__browser_press_key, mcp__playwright__browser_resize, mcp__playwright__browser_console_messages, mcp__playwright__browser_wait_for, mcp__playwright__browser_evaluate, mcp__playwright__browser_close
-model: sonnet
+model: claude-sonnet-5-6
 ---
 
 # UX Reviewer

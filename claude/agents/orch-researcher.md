@@ -1,7 +1,7 @@
 ---
 name: orch-researcher
 description: Read-only research worker for the lean-orchestrate skill. Reads code and answers one bounded question with file:line evidence. Never modifies files.
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: medium
 tools: Read, Bash, Grep, Glob
 ---

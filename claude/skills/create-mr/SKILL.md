@@ -5,6 +5,8 @@ description: Create a GitLab merge request for the current branch using the glab
 
 Create a merge request for the current branch using the GitLab CLI (`glab`).
 
+If the arguments name a target branch (e.g. for stacked MRs), it is the base branch everywhere below: compare commits against it in step 7, pass `--target-branch <target>` in step 10, and rebase onto it in the Mergeability Loop. Otherwise the base is the repository's default branch.
+
 ## Steps
 
 1. Run `glab mr --help` and `glab mr create --help` to confirm available flags/syntax on this `glab` version.

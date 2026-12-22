@@ -2,7 +2,7 @@
 name: architect-reviewer
 description: Reviews all code changes and the session plan for code quality, duplicate functions, dead code, and unused imports. Run after any coding session before presenting results to the user.
 tools: Read, Grep, Glob, LS, Bash
-model: sonnet
+model: claude-sonnet-5-6
 ---
 
 # Architect Reviewer
@@ -31,6 +31,13 @@ You review two things:
 - Functions that do the same thing as an existing one in the codebase
 - Copy-pasted logic that should be extracted into a shared utility
 - Near-duplicates that differ only in trivial ways and could be unified with a parameter
+- New types, aliases or small helpers that shadow existing project ones (e.g. a new `bytes` alias next to an existing `byte_vector_t`; several hand-written deleter structs where one template fits)
+- Before recommending reuse, check the existing code can really be used from the new code:
+  - same build target or link scope (e.g. trusted vs untrusted libs, test-only code)
+  - no heavy extra dependencies
+  - compatible error handling, and no deprecated APIs
+
+  If it cannot be used, do not report it as a finding.
 
 ### 3. Dead Code (Unused Functions)
 - Functions defined but never called
