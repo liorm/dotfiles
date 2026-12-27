@@ -140,6 +140,8 @@ Then present a short plan and **wait for approval**. Start no coder before that
 - **Tasks:** ID, title, allowed paths, acceptance. Keep each task small: one
   unit of work, a few files, with its tests. Inside one MR the coder does its
   tasks in order.
+- **Coder model:** the provider, model and effort/thought setting chosen per
+  the runtime file (or a question if the runtime file says to ask).
 - **Side effects:** approval lets the coder session commit, push the branch and
   open the MR. The forge file lists what else it may do with tickets. Nothing is
   merged, deployed or run manually.
