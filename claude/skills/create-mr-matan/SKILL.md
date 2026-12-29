@@ -1,12 +1,12 @@
 ---
-name: create-mr-deep
-description: Run the deep review agents (failure paths, trust boundaries, comments, architecture) on the current branch, then create the MR with the create-mr skill.
+name: create-mr-matan
+description: "M.A.T.A.N the bot (Merciless Auditor of Truth And Nuance): run the deep review agents (failure paths, trust boundaries, comments, architecture) on the current branch, then create the MR with the create-mr skill."
 disable-model-invocation: true
 argument-hint: "[target-branch] [extra notes for the reviewers]"
 allowed-tools: Agent, Skill, AskUserQuestion, Read, Bash(git fetch:*), Bash(git merge-base:*), Bash(git diff:*), Bash(git log:*), Bash(git rev-parse:*), Bash(git for-each-ref:*), Bash(git status:*), Bash(glab mr view:*)
 ---
 
-Deep review of the current branch, then the normal `create-mr` flow. This costs much more than `create-mr`: two reviewers run on Opus.
+**M.A.T.A.N the bot: Merciless Auditor of Truth And Nuance.** Deep review of the current branch, then the normal `create-mr` flow. This costs much more than `create-mr`: two reviewers run on Opus.
 
 Shell variables do not survive between Bash calls: run each command, read its output, and use the literal values (SHAs, branch names) in later commands and briefs.
 
@@ -40,7 +40,7 @@ Add to the `architect-reviewer` brief: "This is a branch review, not a session r
 
 Agent reports are claims, not facts. Before showing an item, read the cited code and confirm it holds. Drop the ones that do not, and say how many you dropped. Merge items that more than one agent reported.
 
-Sort into one list:
+Show them under the header **M.A.T.A.N the bot: Merciless Auditor of Truth And Nuance**, sorted into one list:
 - **Blockers**: failure-path and trust-boundary blockers, and every comment-reviewer item (that reviewer treats comment problems as blockers).
 - **Suggestions**: architect-reviewer issues, failure-path suggestions, trust-boundary questions.
 
