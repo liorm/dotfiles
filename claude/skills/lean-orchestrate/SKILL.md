@@ -30,7 +30,7 @@ allowed-tools:
   - mcp__t3-code__t3_thread_organize
   - "Bash(git remote get-url origin)"
   - "Bash(node *scripts/check.js*)"
-disallowed-tools: [Edit, Write, NotebookEdit]
+disallowed-tools: [Edit, NotebookEdit]
 ---
 
 # Lean orchestrate
@@ -46,11 +46,13 @@ files. They are next to this file and do not count against your research budget.
 
 | Choice | How to detect | Read |
 | --- | --- | --- |
-| **Forge** (from the project) | Host of `git remote get-url origin` | `forges/github.md` or `forges/gitlab.md` |
+| **Forge** (from the project) | Host of `git remote get-url origin`. Not inside the target repo (also inside a different one): host of the MR, PR or issue link the user gave | `forges/github.md` or `forges/gitlab.md` |
 | **Runtime** (from the app you run in) | T3 tools (`delegate_task`) are loaded or listed as deferred: T3. Else `start_session` is: desktop | `runtimes/t3.md` or `runtimes/desktop.md` |
 
-- If the host does not say GitHub or GitLab, ask the user.
-- The project's `CLAUDE.md` wins over the forge file on where tickets live.
+- If that host does not say GitHub or GitLab (a Jira link says nothing), ask the
+  user. Do not guess, and do not look for the repo with other commands.
+- The project's own agent instructions win over the forge file on where tickets
+  live.
 - If neither runtime fits, stop and tell the user. Do not fall back to
   subagents for coding.
 
@@ -63,7 +65,7 @@ tool starts, messages, reads and closes a coder session.
 | Worker | How you start it | Use for | Lifetime |
 | --- | --- | --- | --- |
 | **Coder session** | See the runtime file (step 3) | All coding of one MR: branch, implement, test, commit, push, MR, green checks. Its rules are in `coder.md`, next to this file | Whole MR. You send it every fix, note and question, so it keeps its context. |
-| `orch-researcher` | `Agent` tool (no `model`/`effort` in Claude; `Model: 'flash'` in Antigravity) | One bounded read-only question about code or a system | One question |
+| `orch-researcher` | `Agent` tool (no `model`/`effort` where the agent file pins them; `Model: 'flash'` in Antigravity) | One bounded read-only question about code or a system | One question |
 
 > **Antigravity note:** When running in Antigravity (where `agents/*.md` cannot pin a model), always pass `Model: 'flash'` when calling `invoke_subagent` for `orch-researcher`, equivalent to Sonnet.
 
@@ -75,7 +77,8 @@ user's request to start these sessions.
 ## Hard rules
 
 1. **Never code.** No file edits, no commits, pushes, MRs or builds by you. All
-   of it belongs to the coder session. Your only Bash use is reading the
+   of it belongs to the coder session. The one file you may write is the plan
+   file (step 2), never a file in the repo. Your only Bash use is reading the
    `origin` URL and the checker script (step 6). This is an instruction, not a
    hard block, so keep to it.
 2. **Large research is delegated.** You may do small research yourself with
@@ -129,7 +132,27 @@ Give that part to the first MR, or to a tiny MR of its own, and let the rest of
 each MR run in parallel. Stack only what truly cannot be separated.
 
 Then present a short plan and **wait for approval**. Start no coder before that
-(a researcher may run earlier to inform the plan). The plan has:
+(a researcher may run earlier to inform the plan).
+
+**The plan is a document, not a chat message.** First write the plan file,
+`lean-plan-<short-slug>.md`, in your harness's scratchpad or plan directory, or
+in a new temporary directory if it has neither. Then use the first way that
+works:
+
+1. **Artifact**, if your harness can publish or create one (its tool may be
+   deferred, so search for it). Make it from the plan file and follow that
+   tool's own rules. It stays private: never change its sharing.
+2. **The Markdown file itself**, if there is no such way or it fails. Send it
+   with `SendUserFile` if you have it; else give its full path.
+
+Make it easy to scan: headings, a table of MRs and one of tasks, and a diagram
+(Mermaid in Markdown) when an MR depends on another. No secrets or tokens in it.
+When the plan changes, update the same artifact or file.
+
+Your chat message then holds only the link, the decisions you need from the
+user, and the request for approval. Do not repeat the plan there.
+
+The plan has:
 
 - **Goal:** one or two lines.
 - **MRs:** per MR: its session's Mr. name (for example `Mr. Locke`, see step
@@ -140,6 +163,8 @@ Then present a short plan and **wait for approval**. Start no coder before that
 - **Tasks:** ID, title, allowed paths, acceptance. Keep each task small: one
   unit of work, a few files, with its tests. Inside one MR the coder does its
   tasks in order.
+- **UX review:** which MRs may change UI files (components, pages, styles, UI
+  copy), judged by their allowed paths. These also get `ux-reviewer` (step 5).
 - **Coder model:** the provider, model and effort/thought setting chosen per
   the runtime file (or a question if the runtime file says to ask).
 - **Side effects:** approval lets the coder session commit, push the branch and
@@ -202,10 +227,32 @@ When a coder session reports success, run the `architect-reviewer` agent
 (a fresh reviewer on purpose, for independent eyes). With several MRs, start
 one reviewer per MR, all in ONE message. Give it the coder's
 worktree path, the branch and its base, and tell it to review with
-`git diff origin/<base>...<branch>`. If it flags problems, send them to the same
+`git diff origin/<base>...<branch>` and to end its report with the changed UI
+files (or "none"). That list is how you learn that a UI review is needed. If it flags problems, send them to the same
 coder session. At most 2 reviews, so at most 1 fix round for review findings;
 then go on, and put any remaining findings in the report. A review fix means a
 new push and a second wait for the checks: this cost is accepted.
+
+**UI changes** also get the `ux-reviewer` agent (in Antigravity,
+`Model: 'flash'`). This covers the MRs marked in the plan, and any MR whose
+`architect-reviewer` lists UI files. Give it the same worktree path, branch and
+base, and tell it:
+
+- the changes are committed: find the changed files with
+  `git diff --name-only origin/<base>...<branch>`;
+- stop any server it started before it returns;
+- list any files the dev server changed. Send that list to the coder to
+  discard, so they are not committed.
+
+For a marked MR, start it together with that MR's `architect-reviewer`; for any
+other, as soon as that reviewer lists UI files. Only one `ux-reviewer`
+runs at a time across MRs (they would share one browser and the app's ports):
+if one is running, start the next when it returns. Send its Blockers to the
+coder with the other findings. Run it again if it had a Blocker or the fix
+touched UI files; the limit of 2 reviews applies to it too. An MR with a Blocker
+still open is not ready. Its other findings that were not fixed go in the final
+report. If it cannot run the app, report that the browser check was skipped, and
+why.
 
 ### 6. Verify the MR yourself
 For each MR, after the last push and the review, run the checker (for several
@@ -239,7 +286,7 @@ Prepare the final report in plain words: per MR (by its Mr. name), the link,
 check state, and what you verified (no failed jobs, no open notes, no
 conflicts, merge status). List manual jobs or approvals waiting, failures that
 were allowed, and worker concerns. Account for every worker you started. Never
-say an MR is ready if step 6 did not pass.
+say an MR is ready if step 6 did not pass or a UX Blocker is open.
 
 Then decide: **does this final message ask the user anything?** A question, a
 decision to make, or a request for the user to answer before you can go on all

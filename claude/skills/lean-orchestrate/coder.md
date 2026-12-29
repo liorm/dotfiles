@@ -85,7 +85,7 @@ node "<skill-dir>/scripts/check.js" <mr-url> --wait
 
 `<skill-dir>` is the folder that holds this `coder.md` (the path you were told
 to read it from), so the checker is the `scripts/check.js` next to this file.
-Use that absolute path; do not guess `~/.claude/...`. It waits up to 9 minutes
+Use that absolute path; do not guess a path under your home folder. It waits up to 9 minutes
 for the pipeline or checks of your latest commit to finish, then prints a JSON
 report. The exit code is the verdict:
 
